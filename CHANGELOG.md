@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.3.0] - 2026-12-22
+
+### Performance
+- Streaming now sends interior cells (one cell away from every edge) through a separate path with precomputed neighbour offsets and no boundary checks. Edge cells keep the general path. `halite bench` on the 160 x 80 lattice goes from about 29 to about 37 MLUPS for BGK and TRT (aarch64 macOS, ReleaseFast, best of 3); on 1024 x 512 from 23.5 to 27.1 MLUPS (BGK) and 22.1 to 30.3 MLUPS (TRT).
+- Results are bit-for-bit unchanged: every state digest matches 0.2.0.
+
+### Added
+- Regression test that pins the 0.2.0 digests and momentum-exchange forces over 48 random edge-heavy lattices (all boundary modes, scattered obstacles). Tests grow from 31 to 32.
+
+### Changed
+- `halite_get_version` returns `0x000300`.
+
 ## [0.2.0] - 2026-11-20
 
 ### Fixed

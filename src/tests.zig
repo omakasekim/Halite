@@ -525,3 +525,38 @@ test "bench --json reports both operators; bad commands return 2" {
     try testing.expectEqual(@as(u8, 2), try runCli(&.{ "run", "--tau", "0.5" }, &out, &err));
     try testing.expectEqual(@as(u8, 0), try runCli(&.{"version"}, &out, &err));
 }
+
+test "streaming matches the 0.2.0 reference digests on edge-heavy lattices" {
+    // Golden value recorded with the 0.2.0 solver, whose stream pass ran every
+    // cell through the general edge-checking path. 0.3.0 streams interior cells
+    // through a separate fast path; the state must stay bit-for-bit identical.
+    var rng = std.Random.DefaultPrng.init(0x5eed_0300);
+    const r = rng.random();
+    var h = std.hash.Wyhash.init(0);
+    for (0..48) |_| {
+        const w = r.intRangeAtMost(usize, 3, 20);
+        const ht = r.intRangeAtMost(usize, 3, 20);
+        var l = try lbm.Lattice.create(gpa, w, ht);
+        defer l.destroy(gpa);
+        try l.setTau(r.intRangeAtMost(i32, lbm.TAU_MIN, 2 * lbm.Q));
+        try l.setConfig(.{
+            .collision = if (r.boolean()) .bgk else .trt,
+            .x_boundary = r.enumValue(lbm.XBoundary),
+            .y_boundary = r.enumValue(lbm.YBoundary),
+            .inflow_q16 = r.intRangeAtMost(i32, -lbm.INFLOW_MAX, lbm.INFLOW_MAX),
+            .force_x_q16 = r.intRangeAtMost(i32, -lbm.FORCE_MAX, lbm.FORCE_MAX),
+            .force_y_q16 = r.intRangeAtMost(i32, -lbm.FORCE_MAX, lbm.FORCE_MAX),
+        });
+        l.resetFlow();
+        validate.scatterObstacles(&l, r.int(u64));
+        for (0..60) |_| l.step();
+        var buf: [8 * 5]u8 = undefined;
+        std.mem.writeInt(u64, buf[0..8], l.digest(), .little);
+        std.mem.writeInt(i64, buf[8..16], l.stats.obstacle_force_x, .little);
+        std.mem.writeInt(i64, buf[16..24], l.stats.obstacle_force_y, .little);
+        std.mem.writeInt(i64, buf[24..32], l.stats.wall_force_x, .little);
+        std.mem.writeInt(i64, buf[32..40], l.stats.wall_force_y, .little);
+        h.update(&buf);
+    }
+    try testing.expectEqual(@as(u64, 13675177695483613498), h.final());
+}

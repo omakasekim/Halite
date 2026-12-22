@@ -432,8 +432,38 @@ pub const Lattice = struct {
         const wi: isize = @intCast(w);
         const hi: isize = @intCast(h);
 
+        // Interior cells (one cell away from every edge) never cross the domain
+        // boundary, so they take a branch-light path with precomputed offsets.
+        // Every edge cell goes through the general path below. Integer sums are
+        // order independent, so the result is bit-for-bit the same.
+        if (w >= 3 and h >= 3) {
+            var offs: [9]isize = undefined;
+            inline for (0..9) |i| offs[i] = @as(isize, CY[i]) * wi + CX[i];
+            for (1..h - 1) |y| {
+                const row = y * w;
+                for (row + 1..row + w - 1) |idx| {
+                    if (self.solid[idx]) continue;
+                    const cell = self.f[idx];
+                    self.f_next[idx][0] = cell[0];
+                    inline for (1..9) |i| {
+                        const fi = cell[i];
+                        const n_idx: usize = @intCast(@as(isize, @intCast(idx)) + offs[i]);
+                        if (self.solid[n_idx]) {
+                            self.f_next[idx][OPPOSITE[i]] = fi;
+                            ofx += 2 * @as(i64, CX[i]) * fi;
+                            ofy += 2 * @as(i64, CY[i]) * fi;
+                        } else {
+                            self.f_next[n_idx][i] = fi;
+                        }
+                    }
+                }
+            }
+        }
+
         for (0..h) |y| {
-            for (0..w) |x| {
+            const interior_row = w >= 3 and h >= 3 and y >= 1 and y + 1 < h;
+            var x: usize = 0;
+            while (x < w) : (x += if (interior_row and x == 0) w - 1 else 1) {
                 const idx = y * w + x;
                 if (self.solid[idx]) continue;
                 const cell = self.f[idx];

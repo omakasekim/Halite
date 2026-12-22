@@ -10,7 +10,7 @@ const lbm = @import("lbm.zig");
 const fieldio = @import("fieldio.zig");
 const validate = @import("validate.zig");
 
-pub const VERSION = "0.2.0";
+pub const VERSION = "0.3.0";
 
 pub const usage =
     \\usage: halite [command] [options]

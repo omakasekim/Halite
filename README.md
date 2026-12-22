@@ -66,7 +66,7 @@ PGM export writes an 8-bit binary image scaled from the field's minimum to its m
 | Cylinder on the centreline, parabolic inlet | lift exactly 0, no asymmetric cell |
 | Zou-He channel | column mass flux within 0.06 % of the inlet, outlet density 1 |
 
-On the development machine (aarch64 macOS, ReleaseFast) `halite bench` measures about 30 MLUPS for both operators on the 160 x 80 lattice.
+On the development machine (aarch64 macOS, ReleaseFast) `halite bench` measures about 37 MLUPS for both operators on the 160 x 80 lattice (0.2.0: about 29).
 
 ## Exported WebAssembly API
 
@@ -86,7 +86,7 @@ uint32_t halite_get_height(void);
 Added in 0.2.0 (setters return 1 if accepted and 0 if rejected, leaving the setting unchanged; Q16.16 means value * 65536):
 
 ```c
-uint32_t halite_get_version(void);                      // 0x000200
+uint32_t halite_get_version(void);                      // 0x000300 in 0.3.0
 uint32_t halite_step_n(uint32_t count);                 // up to 100000 steps; 1 if stable
 uint32_t halite_set_collision(uint32_t op);             // 0 BGK, 1 TRT
 uint32_t halite_set_trt_magic(int32_t magic_q16);
