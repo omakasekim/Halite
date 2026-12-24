@@ -21,9 +21,16 @@ pub fn main(init: std.process.Init) !u8 {
     const args = try init.arena.allocator().alloc([]const u8, argv.len -| 1);
     for (args, 0..) |*a, i| a.* = argv[i + 1];
 
-    const code = try cli.dispatch(io, gpa, &out.interface, &err.interface, args);
-    try out.interface.flush();
-    try err.interface.flush();
+    var code: u8 = cli.dispatch(io, gpa, &out.interface, &err.interface, args) catch |e| blk: {
+        if (e != error.WriteFailed) err.interface.print("halite: {s}\n", .{@errorName(e)}) catch {};
+        break :blk 1;
+    };
+    out.interface.flush() catch {};
+    if (out.err) |e| {
+        err.interface.print("halite: cannot write the output: {s}\n", .{@errorName(e)}) catch {};
+        code = 1;
+    }
+    err.interface.flush() catch {};
     return code;
 }
 

@@ -2,14 +2,14 @@
 
 Deterministic Lattice Boltzmann Fluid / Gas Automaton
 
-A bit-packed 2D hydrodynamic simulation engine implementing the D2Q9 Lattice Boltzmann Method (LBM) with zero floating-point nondeterminism.
+A 2D fluid simulation engine implementing the D2Q9 Lattice Boltzmann Method (LBM) in integer arithmetic, so that a run gives the same bits on every machine.
 
 ## Architecture
 
 - Fixed-Point Determinism: Velocity vectors and particle distributions are discretized into fixed-point integer arithmetic (Q16.16), guaranteeing identical, bit-for-bit simulation frames across x86_64, AArch64, and WebAssembly targets.
 - D2Q9 Lattice Scheme: Evaluates nine velocity directions and weights per grid cell with bounce-back boundary conditions for complex obstacle geometries.
 - Direct Canvas Export: Exports raw memory slices directly into an RGBA byte buffer compatible with HTML5 Canvas `putImageData()` with minimal JavaScript glue.
-- Freestanding WASM: Compiles to a freestanding WebAssembly binary (`halite.wasm`, about 11 KB in ReleaseSmall) with no imports and no C runtime.
+- Freestanding WASM: Compiles to a freestanding WebAssembly binary (`halite.wasm`, about 12 KB in ReleaseSmall) with no imports and no C runtime.
 
 ## Solver (0.2.0)
 
@@ -53,6 +53,8 @@ printf 'P2\n8 4\n255\n255 255 255 255 255 255 255 255\n255 255 0 0 255 255 255 2
 
 `halite help` lists every option. Telemetry fields are `step`, `fluid_cells`, `mass`, `mean_density`, `momentum_x`, `momentum_y`, `max_speed`, `drag`, `lift`, `wall_force_x`, `wall_force_y`, `drag_coefficient`, `lift_coefficient`, `stable`, `digest` (FNV-1a 64 of the full state) and `digest32`. Coefficients use `C = 2 F / (U^2 D)`. Here D is the number of lattice rows that contain an obstacle, and U is the inflow speed, or two thirds of it for a parabolic inlet. They are `null` when U or D is zero.
 
+The output files are opened before the simulation starts, so a bad path fails at once. Vorticity uses central differences, wraps around in periodic directions and is one-sided next to walls and obstacles.
+
 PGM export writes an 8-bit binary image scaled from the field's minimum to its maximum over fluid cells; the header comment records both in Q16.16. Image row r is lattice row y = r, the same orientation as the WebAssembly RGBA buffer. Mask import accepts plain (P2) and binary (P5) PGM, 8 or 16 bit, and rejects truncated data, pixels above maxval, and images larger than 16384 per side or 2^26 pixels.
 
 `halite validate` reports, on the current build:
@@ -66,7 +68,13 @@ PGM export writes an 8-bit binary image scaled from the field's minimum to its m
 | Cylinder on the centreline, parabolic inlet | lift exactly 0, no asymmetric cell |
 | Zou-He channel | column mass flux within 0.06 % of the inlet, outlet density 1 |
 
-On the development machine (aarch64 macOS, ReleaseFast) `halite bench` measures about 37 MLUPS for both operators on the 160 x 80 lattice (0.2.0: about 29).
+A comparison with published results: the steady cylinder benchmark of Schaefer and Turek (2D-1, Re = 20) has a drag coefficient of 5.57 to 5.59. A run with a cylinder of 20 cells gives 5.37 with the D of 21 rows that `drag_coefficient` uses, which is 5.64 with the nominal D of 20:
+
+```bash
+./zig-out/bin/halite run --json --width 440 --height 82 --profile parabolic --inflow 0.06 --collision trt --tau 0.62 --cylinder 40,40,10 --steps 40000
+```
+
+On an Apple M4 (ReleaseFast) `halite bench` measured 32 to 37 MLUPS for both operators on the 160 x 80 lattice, depending on the load of the machine (0.2.0: about 29).
 
 ## Exported WebAssembly API
 

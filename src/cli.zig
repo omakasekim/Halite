@@ -219,7 +219,7 @@ fn writeOptionalFloat(w: *std.Io.Writer, v: ?f64) !void {
 }
 
 pub fn writeTelemetry(w: *std.Io.Writer, l: *const lbm.Lattice) !void {
-    const s = l.stats;
+    const s = l.currentStats();
     const n: f64 = @floatFromInt(@max(s.fluid_cells, 1));
     const u_ref = referenceSpeed(l);
     const d: f64 = @floatFromInt(l.obstacleExtent().rows);
@@ -251,16 +251,14 @@ fn now(io: std.Io) i96 {
     return std.Io.Timestamp.now(io, .awake).toNanoseconds();
 }
 
-fn writeFile(io: std.Io, path: []const u8, l: *const lbm.Lattice, kind: enum { pgm, vtk }, field: fieldio.Field) !void {
-    const file = try std.Io.Dir.cwd().createFile(io, path, .{});
-    defer file.close(io);
+fn writeFile(io: std.Io, file: std.Io.File, l: *const lbm.Lattice, kind: enum { pgm, vtk }, field: fieldio.Field) !void {
     var buf: [64 * 1024]u8 = undefined;
     var fw = file.writer(io, &buf);
-    switch (kind) {
-        .pgm => try fieldio.writePgm(&fw.interface, l, field),
-        .vtk => try fieldio.writeVtk(&fw.interface, l),
-    }
-    try fw.interface.flush();
+    (switch (kind) {
+        .pgm => fieldio.writePgm(&fw.interface, l, field),
+        .vtk => fieldio.writeVtk(&fw.interface, l),
+    }) catch return fw.err orelse error.WriteFailed;
+    fw.interface.flush() catch return fw.err orelse error.WriteFailed;
 }
 
 fn loadMask(io: std.Io, gpa: std.mem.Allocator, path: []const u8) !fieldio.Image {
@@ -275,6 +273,12 @@ pub fn cmdRun(io: std.Io, gpa: std.mem.Allocator, w: *std.Io.Writer, o: RunOptio
     var l = try setupLattice(gpa, o, mask);
     defer l.destroy(gpa);
 
+    // Open the output files first: a bad path must not cost a long run.
+    const pgm = if (o.pgm_path) |p| try std.Io.Dir.cwd().createFile(io, p, .{}) else null;
+    defer if (pgm) |f| f.close(io);
+    const vtk = if (o.vtk_path) |p| try std.Io.Dir.cwd().createFile(io, p, .{}) else null;
+    defer if (vtk) |f| f.close(io);
+
     const steps = o.steps orelse 1000;
     const t0 = now(io);
     var s: u64 = 0;
@@ -288,10 +292,10 @@ pub fn cmdRun(io: std.Io, gpa: std.mem.Allocator, w: *std.Io.Writer, o: RunOptio
     }
     const elapsed_ns = now(io) - t0;
     const secs = @as(f64, @floatFromInt(elapsed_ns)) / 1e9;
-    const mlups: ?f64 = if (secs > 0) @as(f64, @floatFromInt(l.stats.fluid_cells * steps)) / secs / 1e6 else null;
+    const mlups: ?f64 = if (secs > 0) @as(f64, @floatFromInt(l.stats.fluid_cells)) * @as(f64, @floatFromInt(steps)) / secs / 1e6 else null;
 
-    if (o.pgm_path) |p| try writeFile(io, p, &l, .pgm, o.field);
-    if (o.vtk_path) |p| try writeFile(io, p, &l, .vtk, o.field);
+    if (pgm) |f| try writeFile(io, f, &l, .pgm, o.field);
+    if (vtk) |f| try writeFile(io, f, &l, .vtk, o.field);
 
     if (o.json) {
         try w.print("{{\"version\":\"{s}\",\"width\":{d},\"height\":{d},\"steps\":{d},\"collision\":\"{s}\",\"tau\":{d},\"magic\":{d},", .{
@@ -309,7 +313,7 @@ pub fn cmdRun(io: std.Io, gpa: std.mem.Allocator, w: *std.Io.Writer, o: RunOptio
         try writeTelemetry(w, &l);
         try w.writeAll("}\n");
     } else {
-        const st = l.stats;
+        const st = l.currentStats();
         try w.print("halite {s}: {d} steps on {d}x{d} ({s}, tau {d:.4}, x {s}, y {s})\n", .{
             VERSION,                      steps,                l.width,                       l.height,
             @tagName(l.config.collision), lbm.fromQ(l.tau_q16), @tagName(l.config.x_boundary), @tagName(l.config.y_boundary),
@@ -342,7 +346,7 @@ pub fn cmdBench(io: std.Io, gpa: std.mem.Allocator, w: *std.Io.Writer, base: Run
         for (0..steps) |_| l.step();
         const ns = now(io) - t0;
         const secs = @as(f64, @floatFromInt(@max(ns, 1))) / 1e9;
-        const lups = @as(f64, @floatFromInt(l.stats.fluid_cells * steps)) / secs;
+        const lups = @as(f64, @floatFromInt(l.stats.fluid_cells)) * @as(f64, @floatFromInt(steps)) / secs;
         if (base.json) {
             if (k > 0) try w.writeByte(',');
             try w.print("{{\"collision\":\"{s}\",\"fluid_cells\":{d},\"seconds\":{d:.6},\"mlups\":{d:.3},\"stable\":{}}}", .{ @tagName(op), l.stats.fluid_cells, secs, lups / 1e6, l.stats.stable() });
@@ -489,11 +493,13 @@ pub fn dispatch(io: std.Io, gpa: std.mem.Allocator, out: *std.Io.Writer, err: *s
     };
     if (is_run) {
         cmdRun(io, gpa, out, o) catch |e| {
+            if (e == error.WriteFailed) return e; // reported by main, with the cause
             try err.print("halite: run failed: {s}\n", .{@errorName(e)});
             return 1;
         };
     } else {
         cmdBench(io, gpa, out, o) catch |e| {
+            if (e == error.WriteFailed) return e;
             try err.print("halite: bench failed: {s}\n", .{@errorName(e)});
             return 1;
         };

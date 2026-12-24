@@ -402,9 +402,10 @@ pub const Lattice = struct {
     }
 
     /// Fluid velocity of a cell after the last step (Q16.16): the Guo velocity
-    /// j + F/2 that the collision relaxed towards.
+    /// j + F/2 that the collision relaxed towards. Before the first step it is j.
     pub fn velocity(self: *const Lattice, idx: usize) [2]i64 {
         const m = momentsOf(self.f[idx]);
+        if (self.steps == 0) return .{ m.jx, m.jy };
         return .{
             m.jx - divRound(self.config.force_x_q16, 2),
             m.jy - divRound(self.config.force_y_q16, 2),
@@ -630,6 +631,24 @@ pub const Lattice = struct {
         self.stats = st;
     }
 
+    /// The statistics of the last step, or, before the first step, those of the
+    /// initial state (no forces have been measured yet).
+    pub fn currentStats(self: *const Lattice) Stats {
+        if (self.steps != 0) return self.stats;
+        const t = self.totals();
+        var s = Stats{ .mass = t.rho, .momentum_x = t.jx, .momentum_y = t.jy };
+        for (self.f, self.solid) |cell, solid| {
+            if (solid) continue;
+            const m = momentsOf(cell);
+            const ux = std.math.clamp(m.jx, -U_CLAMP, U_CLAMP);
+            const uy = std.math.clamp(m.jy, -U_CLAMP, U_CLAMP);
+            s.fluid_cells += 1;
+            s.nonpositive_density += @intFromBool(m.rho <= 0);
+            s.max_speed_sq = @max(s.max_speed_sq, ux * ux + uy * uy);
+        }
+        return s;
+    }
+
     /// Recomputes mass and momentum totals from the current distributions.
     pub fn totals(self: *const Lattice) Moments {
         var t = Moments{ .rho = 0, .jx = 0, .jy = 0 };
@@ -665,20 +684,27 @@ pub const Lattice = struct {
     }
 
     /// Vorticity du_y/dx - du_x/dy at a fluid cell from central differences of
-    /// the momentum (Q16.16, times two). Solid or out-of-domain neighbours use
-    /// the centre value.
+    /// the momentum (Q16.16, times two). Neighbours wrap around in periodic
+    /// directions. Next to an obstacle or a domain edge the difference is
+    /// one-sided; with no fluid neighbour on either side it is 0.
     pub fn vorticity2(self: *const Lattice, x: usize, y: usize) i64 {
         const c = momentsOf(self.f[y * self.width + x]);
-        const xl = self.neighbourMoments(x, y, -1, 0) orelse c;
-        const xr = self.neighbourMoments(x, y, 1, 0) orelse c;
-        const yd = self.neighbourMoments(x, y, 0, -1) orelse c;
-        const yu = self.neighbourMoments(x, y, 0, 1) orelse c;
-        return (xr.jy - xl.jy) - (yu.jx - yd.jx);
+        const xl = self.neighbourMoments(x, y, -1, 0);
+        const xr = self.neighbourMoments(x, y, 1, 0);
+        const yd = self.neighbourMoments(x, y, 0, -1);
+        const yu = self.neighbourMoments(x, y, 0, 1);
+        const dx = (xr orelse c).jy - (xl orelse c).jy;
+        const dy = (yu orelse c).jx - (yd orelse c).jx;
+        const kx: i64 = if ((xl == null) != (xr == null)) 2 else 1;
+        const ky: i64 = if ((yd == null) != (yu == null)) 2 else 1;
+        return kx * dx - ky * dy;
     }
 
     fn neighbourMoments(self: *const Lattice, x: usize, y: usize, dx: isize, dy: isize) ?Moments {
-        const nx = @as(isize, @intCast(x)) + dx;
-        const ny = @as(isize, @intCast(y)) + dy;
+        var nx = @as(isize, @intCast(x)) + dx;
+        var ny = @as(isize, @intCast(y)) + dy;
+        if (self.config.x_boundary == .periodic) nx = @mod(nx, @as(isize, @intCast(self.width)));
+        if (self.config.y_boundary == .periodic) ny = @mod(ny, @as(isize, @intCast(self.height)));
         if (nx < 0 or ny < 0 or nx >= @as(isize, @intCast(self.width)) or ny >= @as(isize, @intCast(self.height))) return null;
         const idx: usize = @intCast(ny * @as(isize, @intCast(self.width)) + nx);
         if (self.solid[idx]) return null;
@@ -816,6 +842,11 @@ pub const Grid = struct {
     pub fn renderToRgba(self: *Grid) void {
         var l = self.view();
         l.render(&self.rgba, self.render_mode);
+    }
+
+    pub fn currentStats(self: *Grid) Stats {
+        var l = self.view();
+        return l.currentStats();
     }
 
     pub fn digest32(self: *Grid) u32 {

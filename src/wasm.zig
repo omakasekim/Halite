@@ -203,15 +203,15 @@ pub export fn halite_get_force_y() f64 {
     return lbm.fromQ(grid().stats.obstacle_force_y);
 }
 
-/// Mean fluid density after the last step.
+/// Mean fluid density of the current state.
 pub export fn halite_get_mean_density() f64 {
-    const s = grid().stats;
+    const s = grid().currentStats();
     if (s.fluid_cells == 0) return 0;
     return lbm.fromQ(s.mass) / @as(f64, @floatFromInt(s.fluid_cells));
 }
 
 pub export fn halite_get_max_speed() f64 {
-    return grid().stats.maxSpeed();
+    return grid().currentStats().maxSpeed();
 }
 
 /// 1 if the last step had no clamped values, no non-positive density and |u| < 0.5.

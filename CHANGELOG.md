@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+- Vorticity was too small next to walls and obstacles (half of the true value in a shear flow) and wrong at periodic edges, which did not wrap around. This affects the PGM and VTK export and WebAssembly render mode 1, not the simulation: every state digest is unchanged.
+- Before the first step, the telemetry of `halite run --steps 0` and the WebAssembly density and speed getters reported 0 cells, mass, density and speed instead of the initial state.
+- `halite run` opened its PGM and VTK files after the simulation, so a bad path lost the whole run. They are opened first now.
+- Write errors name their cause (`cannot write the output: BrokenPipe`) instead of a bare `error: WriteFailed`.
+- The README called the engine bit-packed, which it is not.
+
+### Added
+- Tests for the points above and for failed allocations (35 tests in total).
+- README: drag of the Schaefer-Turek 2D-1 benchmark.
+
 ## [0.3.0] - 2026-12-22
 
 ### Performance

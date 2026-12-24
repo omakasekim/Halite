@@ -560,3 +560,55 @@ test "streaming matches the 0.2.0 reference digests on edge-heavy lattices" {
     }
     try testing.expectEqual(@as(u64, 13675177695483613498), h.final());
 }
+
+test "vorticity is right at walls and across periodic edges" {
+    // Linear shear u_x = 100 (y + 1): the vorticity is -100 in every cell.
+    var l = try lbm.Lattice.create(gpa, 6, 8);
+    defer l.destroy(gpa);
+    try l.setConfig(.{ .x_boundary = .periodic, .y_boundary = .wall });
+    for (0..8) |y| for (0..6) |x| setVelocity(&l, x, y, 100 * @as(i64, @intCast(y + 1)), 0);
+    l.setObstacleCell(3, 4, true);
+    for (0..8) |y| for (0..6) |x| {
+        if (!l.solid[y * 6 + x]) try testing.expectEqual(@as(i64, -200), l.vorticity2(x, y));
+    };
+    // A wave of period 6 in x keeps its shape across the periodic edge.
+    const wave = [6]i64{ 0, 300, 100, -50, -400, 20 };
+    l.clearObstacles();
+    for (0..8) |y| for (0..6) |x| setVelocity(&l, x, y, 0, wave[x]);
+    for (0..6) |x| try testing.expectEqual(wave[(x + 1) % 6] - wave[(x + 5) % 6], l.vorticity2(x, 3));
+}
+
+fn setVelocity(l: *lbm.Lattice, x: usize, y: usize, ux: i64, uy: i64) void {
+    var eq: [9]i64 = undefined;
+    lbm.equilibrium(lbm.Q, ux, uy, &eq);
+    for (0..9) |i| l.f[y * l.width + x][i] = lbm.sat32(eq[i]);
+}
+
+test "telemetry before the first step describes the initial state" {
+    var out: std.Io.Writer.Allocating = .init(gpa);
+    defer out.deinit();
+    var err: std.Io.Writer.Allocating = .init(gpa);
+    defer err.deinit();
+    const code = try cli.dispatch(testing.io, gpa, &out.writer, &err.writer, &.{ "run", "--steps", "0", "--json" });
+    try testing.expectEqual(@as(u8, 0), code);
+    const parsed = try std.json.parseFromSlice(std.json.Value, gpa, out.written(), .{});
+    defer parsed.deinit();
+    const t = parsed.value.object.get("telemetry").?.object;
+    try testing.expectEqual(@as(i64, 160 * 80 - 317), t.get("fluid_cells").?.integer);
+    try testing.expectEqual(@as(i64, (160 * 80 - 317) * lbm.Q), t.get("mass").?.integer);
+    const v = t.get("max_speed").?.float;
+    try testing.expectApproxEqAbs(@as(f64, 0.08), v, 1e-4);
+}
+
+test "every failed allocation is returned and leaks nothing" {
+    const S = struct {
+        fn all(a: std.mem.Allocator) !void {
+            var img = try fieldio.parsePgm(a, "P2 4 2 9 0 9 9 9 9 9 9 0");
+            defer img.deinit(a);
+            var l = try cli.setupLattice(a, .{ .width = 8, .height = 6 }, img);
+            defer l.destroy(a);
+            try testing.expectEqual(@as(usize, 12), l.solidCount());
+        }
+    };
+    try testing.checkAllAllocationFailures(testing.allocator, S.all, .{});
+}

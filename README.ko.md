@@ -2,7 +2,7 @@
 
 결정론적 격자 볼츠만 유체 및 기체 오토마톤 (Deterministic Lattice Boltzmann Fluid / Gas Automaton)
 
-부동 소수점 비결정론(floating-point nondeterminism)을 완전히 배제하고 D2Q9 격자 볼츠만 방법(Lattice Boltzmann Method, LBM)을 비트 패킹 정수 연산으로 구현한 2차원 유체역학 시뮬레이션 엔진입니다.
+부동 소수점 비결정론(floating-point nondeterminism)을 완전히 배제하고 D2Q9 격자 볼츠만 방법(Lattice Boltzmann Method, LBM)을 정수 연산으로 구현한 2차원 유체역학 시뮬레이션 엔진입니다.
 
 [English Documentation](README.md) • [Interactive WebAssembly Demo](https://omakasekim.github.io/halite/)
 
@@ -11,7 +11,7 @@
 - 고정소수점 결정론: 속도 벡터와 입자 분포 함수를 Q16.16 고정소수점 정수 연산으로 이산화하여 x86_64, AArch64, WebAssembly 전 타깃에서 비트 단위로 동일한 시뮬레이션 프레임을 보장합니다.
 - D2Q9 격자 스키마: 격자 셀당 9개의 속도 방향과 가중치를 계산하며, 복잡한 장애물 지오메트리를 위한 바운스백(bounce-back) 경계 조건을 제공합니다.
 - 직접 캔버스 내보내기: 메모리 슬라이스를 HTML5 Canvas `putImageData()`와 직접 호환되는 RGBA 바이트 버퍼 형태로 즉시 내보내어 자바스크립트 글루 오버헤드를 최소화합니다.
-- 자립형 WASM: 외부 C 런타임이나 임포트 없이 약 11 KB 크기의 자립형 WebAssembly 바이너리(`halite.wasm`)로 컴파일됩니다.
+- 자립형 WASM: 외부 C 런타임이나 임포트 없이 약 12 KB 크기의 자립형 WebAssembly 바이너리(`halite.wasm`)로 컴파일됩니다.
 
 ## 내보낸 WebAssembly API
 
@@ -35,6 +35,13 @@ zig build test
 # 네이티브 바이너리 및 자립형 WASM 컴파일
 zig build -Doptimize=ReleaseFast
 ```
+
+## 미출시 변경 사항
+
+- 와도(vorticity)가 벽과 장애물 옆, 주기 경계에서 실제의 절반 정도로 계산되던 문제를 고쳤습니다(PGM, VTK, WebAssembly 렌더 모드 1). 시뮬레이션 자체와 다이제스트는 그대로입니다.
+- 첫 스텝 이전의 텔레메트리(`--steps 0`, WebAssembly 게터)가 0 대신 초기 상태를 보고합니다.
+- `halite run`은 시뮬레이션 전에 출력 파일을 열어 잘못된 경로를 바로 알려 주며, 출력 오류의 원인을 표시합니다.
+- 테스트: `zig build test` 35개.
 
 ## 0.3.0 변경 사항
 
