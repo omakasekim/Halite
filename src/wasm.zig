@@ -9,7 +9,7 @@
 pub const lbm = @import("lbm.zig");
 
 /// Encoded as major << 16 | minor << 8 | patch.
-pub const VERSION: u32 = 0x000300;
+pub const VERSION: u32 = 0x000301;
 
 var global_grid: lbm.Grid = undefined;
 var initialized: bool = false;
