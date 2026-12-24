@@ -108,7 +108,7 @@ for (const c of cases) {
     e.halite_set_inflow(Q, 0) === 0 &&
     e.halite_set_body_force(5000, 0) === 0 &&
     e.halite_set_render_mode(9) === 0 &&
-    e.halite_get_version() === 0x000300;
+    e.halite_get_version() === 0x000301;
   check("hostile settings rejected", ok, `tau ${e.halite_get_tau()}`);
 }
 
