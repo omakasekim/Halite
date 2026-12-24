@@ -94,7 +94,7 @@ uint32_t halite_get_height(void);
 Added in 0.2.0 (setters return 1 if accepted and 0 if rejected, leaving the setting unchanged; Q16.16 means value * 65536):
 
 ```c
-uint32_t halite_get_version(void);                      // 0x000300 in 0.3.0
+uint32_t halite_get_version(void);                      // 0x000301 in 0.3.1
 uint32_t halite_step_n(uint32_t count);                 // up to 100000 steps; 1 if stable
 uint32_t halite_set_collision(uint32_t op);             // 0 BGK, 1 TRT
 uint32_t halite_set_trt_magic(int32_t magic_q16);
