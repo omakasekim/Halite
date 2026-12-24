@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+## [0.3.1] - 2026-12-24
 
 ### Fixed
 - Vorticity was too small next to walls and obstacles (half of the true value in a shear flow) and wrong at periodic edges, which did not wrap around. This affects the PGM and VTK export and WebAssembly render mode 1, not the simulation: every state digest is unchanged.
